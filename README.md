@@ -202,7 +202,7 @@ Textual smoke test.
 - [Demo script](docs/demo.md)
 - [FYP report outline](docs/report-outline.md)
 
-## Evaluation targets (FYP-I)
+## Evaluation targets 
 
 | Target | Goal |
 |---|---|
