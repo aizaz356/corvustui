@@ -1,0 +1,9 @@
+name: code_review
+description: Review a file for bugs, style and security issues
+instructions: |
+  1. Use list_dir and read_file to locate and read the target file(s).
+  2. Report findings ordered by severity: bugs, security risks, performance,
+     readability and style.
+  3. For each finding give the file, the line or function, why it matters and
+     a concrete fix.
+  4. Do not modify files unless the user explicitly asks for a patch.

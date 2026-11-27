@@ -1,0 +1,7 @@
+name: summarize_repo
+description: Explain an unfamiliar repository
+instructions: |
+  1. Use list_dir(recursive=true) and read the README, manifest and entry points.
+  2. Identify the purpose, main modules, data flow and how to run it.
+  3. Note tests, configuration and obvious risks.
+  4. Produce a short architecture summary with a file-by-file map.

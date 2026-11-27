@@ -1,0 +1,8 @@
+name: project_setup
+description: Scaffold a small project in the workspace
+instructions: |
+  1. Choose sensible defaults without asking unnecessary questions.
+  2. Inspect the workspace first so you do not overwrite existing files.
+  3. Create files with write_file (each write needs user approval).
+  4. Include a README with the exact commands to install and run the project.
+  5. Finish by listing the created files and how to verify them.

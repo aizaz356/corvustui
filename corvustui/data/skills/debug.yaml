@@ -1,0 +1,8 @@
+name: debug
+description: Diagnose a failing command or program
+instructions: |
+  1. Reproduce the failure with the smallest command that shows it.
+  2. Read the relevant source files and error output carefully.
+  3. Form one hypothesis at a time and test it with a targeted command.
+  4. Fix the root cause, not the symptom; then re-run the failing case.
+  5. Summarise the cause, the fix and how you verified it.

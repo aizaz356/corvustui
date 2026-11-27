@@ -1,0 +1,8 @@
+name: tests
+description: Write focused tests for existing code
+instructions: |
+  1. Read the module and identify its public behaviour and edge cases.
+  2. Write tests that fail for the right reason before the fix (if a bug).
+  3. Cover happy path, boundary values, invalid input and error handling.
+  4. Use the project's existing test framework and naming style.
+  5. Run the tests and report the exact command and result.

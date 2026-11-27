@@ -1,0 +1,77 @@
+# CorvusTUI configuration.
+# API keys are read from environment variables, never stored here.
+default_provider: ollama
+workspace: .
+
+agent:
+  max_iterations: 8
+  context_budget_tokens: 6000
+  keep_last_messages: 6
+  request_timeout: 120
+  tool_timeout: 60
+  max_tool_failures: 3
+  max_observation_chars: 6000
+  summarize: true
+
+safety:
+  mode: enforce          # enforce | audit | off
+  workspace_only: true
+  auto_approve_safe: true
+  allow: []              # extra safe command prefixes, e.g. ["make test"]
+  deny: []               # extra regexes that are always denied
+  confirm: []            # extra regexes that always need approval
+  audit: true
+  audit_log: audit.jsonl
+
+memory:
+  enabled: true
+  backend: auto          # auto | chroma | jsonl
+  top_k: 3
+  auto_store: true
+  min_query_chars: 12
+
+ui:
+  theme: textual-dark
+  show_thoughts: true
+  show_observations: true
+  stream_markdown: true
+  sidebar: true
+
+providers:
+  ollama:
+    kind: ollama
+    base_url: http://localhost:11434
+    default_model: llama3.2:3b
+  vllm:
+    kind: openai_compat
+    base_url: http://localhost:8000/v1
+    default_model: meta-llama/Llama-3.1-8B-Instruct
+  openai:
+    kind: openai_compat
+    base_url: https://api.openai.com/v1
+    api_key_env: OPENAI_API_KEY
+    default_model: gpt-4o-mini
+  groq:
+    kind: openai_compat
+    base_url: https://api.groq.com/openai/v1
+    api_key_env: GROQ_API_KEY
+    default_model: llama-3.3-70b-versatile
+  anthropic:
+    kind: anthropic
+    base_url: https://api.anthropic.com
+    api_key_env: ANTHROPIC_API_KEY
+    default_model: claude-sonnet-4-5
+  gemini:
+    kind: gemini
+    base_url: https://generativelanguage.googleapis.com
+    api_key_env: GEMINI_API_KEY
+    default_model: gemini-2.5-flash
+  openrouter:
+    kind: openai_compat
+    base_url: https://openrouter.ai/api/v1
+    api_key_env:
+    default_model: openai/gpt-4o-mini
+    extra:
+      headers:
+        HTTP-Referer: https://github.com/corvustui
+        X-Title: CorvusTUI

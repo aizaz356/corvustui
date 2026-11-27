@@ -1,0 +1,8 @@
+name: refactor
+description: Improve structure without changing behaviour
+instructions: |
+  1. Read the target code and its tests first.
+  2. Establish a passing test baseline before editing.
+  3. Make small, behaviour-preserving changes with clear names.
+  4. Re-run the tests after each meaningful change.
+  5. Report what changed and any remaining risks.

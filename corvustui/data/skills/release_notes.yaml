@@ -1,0 +1,7 @@
+name: release_notes
+description: Draft release notes from repository state
+instructions: |
+  1. Inspect git state with read-only commands (git status, git log).
+  2. Group changes into features, fixes, documentation and breaking changes.
+  3. Write user-facing notes, not a raw commit dump.
+  4. Call out migration steps and known issues.
