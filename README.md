@@ -8,7 +8,7 @@ results, and repeats until it can give a grounded answer. It works with local
 models through Ollama/vLLM and with hosted providers through OpenAI, Groq,
 Anthropic, Gemini and OpenRouter.
 
-Built as an FYP-I project: Python 3.11+, asyncio, Pydantic, Textual, FastMCP and
+Built as an project: Python 3.11+, asyncio, Pydantic, Textual, FastMCP and
 a hand-written ReAct loop.
 
 ---
