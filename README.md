@@ -1,4 +1,4 @@
-# CorvusTUI
+# CorvusTUI2
 
 **An agentic terminal interface and modular MCP execution engine for local and cloud LLMs.**
 
