@@ -12,7 +12,7 @@ from rich.text import Text
 from textual.app import App, ComposeResult
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.screen import ModalScreen
-from textual.widgets import Button, Footer, Header, Input, Static
+from textual.widgets import Button, Footer, Header, Input, LoadingIndicator, Static
 
 from .. import session
 from ..agent.react import Agent
@@ -104,6 +104,10 @@ class CorvusApp(App):
     #chat { width: 1fr; padding: 0 1; }
     #sidebar { width: 40; border-left: solid $primary; padding: 0 1; }
     #side_info, #side_tools, #side_stats { margin-bottom: 1; }
+    #thinking { height: 1; display: none; padding: 0 1; background: $boost; }
+    #thinking.visible { display: block; }
+    #thinking_spinner { width: 10; height: 1; }
+    #thinking_label { width: 1fr; height: 1; padding: 0 1; color: $text-muted; }
     #status { height: 1; background: $boost; padding: 0 1; color: $text; }
     Input { dock: bottom; }
     ApprovalScreen { align: center middle; background: $background 60%; }
@@ -154,6 +158,9 @@ class CorvusApp(App):
                 yield Static(id="side_info")
                 yield Static(id="side_tools")
                 yield Static(id="side_stats")
+        with Horizontal(id="thinking"):
+            yield LoadingIndicator(id="thinking_spinner")
+            yield Static("Thinking...", id="thinking_label")
         yield Static(id="status")
         yield Input(placeholder="Message Corvus...  (/help for commands)")
         yield Footer()
@@ -236,7 +243,29 @@ class CorvusApp(App):
             f"{self.tools.describe() if self.tools else 'tools -'} | "
             f"session {session_part} | {self.last_stats}"
         )
-        self.query_one("#status", Static).update(Text(text))
+        label = Text(text)
+        if self.busy:
+            label.append(" | thinking...", style="bold yellow")
+        self.query_one("#status", Static).update(label)
+
+    def _set_thinking(self, active: bool, message: str = "Thinking...") -> None:
+        """Show or hide the animated 'thinking' bar above the status line."""
+        try:
+            bar = self.query_one("#thinking")
+            label = self.query_one("#thinking_label", Static)
+        except Exception:  # noqa: BLE001 - widget may not be mounted yet
+            return
+        if active:
+            label.update(Text(message, style="dim"))
+            bar.add_class("visible")
+            try:
+                spinner = self.query_one("#thinking_spinner", LoadingIndicator)
+                spinner._start_time = time.time()  # restart the animation
+                spinner.refresh()
+            except Exception:  # noqa: BLE001 - spinner is cosmetic
+                pass
+        else:
+            bar.remove_class("visible")
 
     def _refresh_sidebar(self) -> None:
         agent = self.agent
@@ -297,8 +326,16 @@ class CorvusApp(App):
         self._stream = None
         self._stream_buf = ""
         self._stream_plain = False
+        thinking = True
+        self._set_thinking(True)
+        self._refresh_status()
 
         async def emit(kind: str, data) -> None:
+            nonlocal thinking
+            if thinking and kind in {"token", "thought", "tool", "observation", "safety"}:
+                thinking = False
+                self._set_thinking(False)
+                self._refresh_status()
             if kind == "token":
                 await self._emit_token(str(data))
             elif kind == "thought":
@@ -340,6 +377,7 @@ class CorvusApp(App):
             self._stream = None
             self._stream_buf = ""
             self.busy = False
+            self._set_thinking(False)
             inp.disabled = False
             inp.focus()
             self._refresh_status()

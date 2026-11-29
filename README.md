@@ -1,4 +1,4 @@
-# CorvusTUI2
+# CorvusTUI
 
 **An agentic terminal interface and modular MCP execution engine for local and cloud LLMs.**
 
@@ -21,6 +21,8 @@ a hand-written ReAct loop.
 - **Custom ReAct loop** — a text protocol that works even with small local models
   that do not support native tool calling. Includes streaming, JSON repair,
   repeat detection, bounded iterations and per-run metrics.
+- **Live progress in the TUI** — an animated `Thinking...` bar appears while a
+  question is being processed and gives way to streaming thoughts and tools.
 - **MCP-first tools** — twelve workspace-jailed tools exposed through a FastMCP
   stdio server, with an in-process fallback when MCP cannot start.
 - **Safety layer** — every call is classified `safe`, `confirm` or `deny`.

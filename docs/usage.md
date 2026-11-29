@@ -182,7 +182,10 @@ corvus --workspace ~/projects/myapp
 corvus --provider groq --persona coder --skill tests
 ```
 
-Type a request and press Enter. While the agent works you will see:
+Type a request and press Enter. As soon as the question is submitted an animated
+`Thinking...` bar appears above the status line; it disappears when the first
+token, thought, tool call or observation arrives. While the agent works you will
+see:
 
 - `thought` lines — the model's reasoning
 - `tool` lines — the action and arguments
