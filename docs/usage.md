@@ -68,10 +68,11 @@ export GEMINI_API_KEY=...
 corvus --provider gemini --model gemini-2.5-flash
 ```
 
-### OpenRouter
+### OpenRouter (optional extra)
 
-OpenRouter exposes many vendors' models behind one OpenAI-compatible API and one
-key. The preset is already configured:
+OpenRouter is not one of the six providers in the proposal, but it is included
+as an optional extra. It exposes many vendors' models behind one
+OpenAI-compatible API and one key. The preset is already configured:
 
 ```bash
 export OPENROUTER_API_KEY=...

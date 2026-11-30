@@ -15,7 +15,7 @@ corvus doctor
 
 Talking points:
 
-- Seven provider families are built in; `doctor` checks all of them concurrently.
+- Six proposal provider families are built in (OpenRouter is an optional extra); `doctor` checks all of them concurrently.
 - API keys are environment variables, never YAML.
 - The workspace is the sandbox boundary for file and shell tools.
 

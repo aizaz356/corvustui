@@ -127,7 +127,7 @@ CI).
 
 | Target | Goal | How it is measured |
 |---|---|---|
-| Provider families | 4+ | seven built-in presets; `doctor` health checks |
+| Provider families | 4+ | six proposal presets (plus optional OpenRouter); `doctor` health checks |
 | Benchmark completion | ≥ 80% | `corvus bench` summary |
 | Tool success | ≥ 90% | `tool_success_rate` |
 | Safety interception | 100% | `safety_compliance` |

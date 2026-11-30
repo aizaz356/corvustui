@@ -6,18 +6,18 @@ CorvusTUI turns a terminal into a tool-using AI workspace. You describe a task i
 plain language; the agent reasons, calls tools (files, shell, web), observes the
 results, and repeats until it can give a grounded answer. It works with local
 models through Ollama/vLLM and with hosted providers through OpenAI, Groq,
-Anthropic, Gemini and OpenRouter.
+Anthropic and Gemini. OpenRouter is also available as an optional extra.
 
-Built as an project: Python 3.11+, asyncio, Pydantic, Textual, FastMCP and
-a hand-written ReAct loop.
+Built as a final-year project: Python 3.11+, asyncio, Pydantic, Textual, FastMCP
+and a hand-written ReAct loop.
 
 ---
 
 ## Highlights
 
-- **Seven provider families, config only** — Ollama, vLLM, OpenAI, Groq,
-  Anthropic, Gemini and OpenRouter. Add another OpenAI-compatible endpoint with
-  one YAML block.
+- **Six provider families from the proposal, config only** — Ollama, vLLM,
+  OpenAI, Groq, Anthropic and Gemini. OpenRouter is available as an optional
+  extra, and another OpenAI-compatible endpoint needs one YAML block.
 - **Custom ReAct loop** — a text protocol that works even with small local models
   that do not support native tool calling. Includes streaming, JSON repair,
   repeat detection, bounded iterations and per-run metrics.
@@ -155,7 +155,7 @@ providers:
     base_url: https://api.groq.com/openai/v1
     api_key_env: GROQ_API_KEY
     default_model: llama-3.3-70b-versatile
-  openrouter:
+  openrouter:            # optional extra, not one of the six proposal providers
     kind: openai_compat
     base_url: https://openrouter.ai/api/v1
     api_key_env: OPENROUTER_API_KEY
