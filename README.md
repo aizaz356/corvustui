@@ -8,7 +8,7 @@ results, and repeats until it can give a grounded answer. It works with local
 models through Ollama/vLLM and with hosted providers through OpenAI, Groq,
 Anthropic and Gemini. OpenRouter is also available as an optional extra.
 
-Built as a final-year project: Python 3.11+, asyncio, Pydantic, Textual, FastMCP
+Built as a project: Python 3.11+, asyncio, Pydantic, Textual, FastMCP
 and a hand-written ReAct loop.
 
 ---
