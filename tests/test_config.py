@@ -35,6 +35,29 @@ def test_openrouter_preset():
     assert provider.extra["headers"]["X-Title"] == "CorvusTUI"
 
 
+def test_search_defaults_to_auto(monkeypatch):
+    monkeypatch.delenv("TAVILY_API_KEY", raising=False)
+    cfg = Config()
+    assert cfg.search.backend == "auto"
+    assert cfg.search.effective_backend() == "duckduckgo"
+    assert cfg.search.describe() == "duckduckgo"
+
+
+def test_search_auto_prefers_tavily_with_key(monkeypatch):
+    monkeypatch.setenv("TAVILY_API_KEY", "tvly-test")
+    cfg = Config()
+    assert cfg.search.effective_backend() == "tavily"
+    assert cfg.search.describe() == "tavily"
+
+
+def test_search_explicit_backend_and_validation():
+    cfg = Config(search={"backend": "tavily", "max_results": 8})
+    assert cfg.search.effective_backend() == "tavily"
+    assert cfg.search.max_results == 8
+    with pytest.raises(ValidationError):
+        Config(search={"backend": "altavista"})
+
+
 def test_preset_merge_keeps_base_url_and_overrides_model():
     cfg = Config(providers={"ollama": {"default_model": "mistral:7b"}})
     provider = cfg.providers["ollama"]

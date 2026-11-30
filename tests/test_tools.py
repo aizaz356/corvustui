@@ -183,3 +183,85 @@ def test_unknown_arguments_are_ignored(workspace):
         assert (workspace / "x.txt").read_text() == "hi"
 
     asyncio.run(go())
+
+
+# ----------------------------------------------------------------------
+# Web search backends
+# ----------------------------------------------------------------------
+def test_web_search_tavily(monkeypatch):
+    impl.configure_search("tavily", 3)
+    monkeypatch.setenv("TAVILY_API_KEY", "tvly-test")
+    seen: dict = {}
+
+    class Response:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {"results": [
+                {"title": "Example", "url": "https://example.test", "content": "snippet"},
+            ]}
+
+    def fake_post(url, json=None, timeout=None):
+        seen.update(url=url, body=json)
+        return Response()
+
+    monkeypatch.setattr(impl.httpx, "post", fake_post)
+    out = impl.web_search("hello", 2)
+    assert "Example" in out and "https://example.test" in out
+    assert seen["url"] == "https://api.tavily.com/search"
+    assert seen["body"]["api_key"] == "tvly-test"
+    assert seen["body"]["max_results"] == 2
+
+
+def test_web_search_tavily_needs_key(monkeypatch):
+    impl.configure_search("tavily")
+    monkeypatch.delenv("TAVILY_API_KEY", raising=False)
+    with pytest.raises(ToolError, match="TAVILY_API_KEY"):
+        impl.web_search("hello")
+
+
+def test_web_search_auto_falls_back_to_ddg(monkeypatch):
+    impl.configure_search("auto")
+    monkeypatch.delenv("TAVILY_API_KEY", raising=False)
+    monkeypatch.setattr(impl, "_ddg_search", lambda q, n, b: f"{b}:{q}")
+    assert impl.web_search("hello") == "duckduckgo:hello"
+
+
+def test_web_search_auto_falls_back_when_tavily_errors(monkeypatch):
+    impl.configure_search("auto")
+    monkeypatch.setenv("TAVILY_API_KEY", "tvly-test")
+
+    def boom(query, limit):
+        raise ToolError("network down")
+
+    monkeypatch.setattr(impl, "_tavily_search", boom)
+    monkeypatch.setattr(impl, "_ddg_search", lambda q, n, b: f"{b}:{q}")
+    assert impl.web_search("hello") == "duckduckgo:hello"
+
+
+def test_search_info_reflects_backend(monkeypatch):
+    impl.configure_search("duckduckgo", 4)
+    info = impl.search_info()
+    assert info["backend"] == "duckduckgo"
+    assert info["max_results"] == 4
+    monkeypatch.setenv("TAVILY_API_KEY", "tvly-test")
+    impl.configure_search("auto")
+    assert impl.search_info()["backend"] == "tavily"
+
+
+def test_open_tools_applies_search_config(workspace, monkeypatch):
+    monkeypatch.setenv("CORVUS_NO_MCP", "1")
+
+    class Search:
+        backend = "duckduckgo"
+        max_results = 4
+        tavily_api_key_env = "TAVILY_API_KEY"
+        tavily_search_depth = "basic"
+
+    async def go():
+        tools = await open_tools(str(workspace), search=Search())
+        assert impl.search_info()["backend"] == "duckduckgo"
+        await tools.stop()
+
+    asyncio.run(go())

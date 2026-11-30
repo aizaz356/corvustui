@@ -26,6 +26,12 @@ def _configure() -> None:
     workspace = os.environ.get("CORVUS_WORKSPACE", ".")
     max_output = int(os.environ.get("CORVUS_MAX_OUTPUT", "8000"))
     impl.configure(Path(workspace), max_output)
+    impl.configure_search(
+        os.environ.get("CORVUS_SEARCH_BACKEND", "auto"),
+        int(os.environ.get("CORVUS_SEARCH_MAX_RESULTS", "5")),
+        os.environ.get("CORVUS_SEARCH_KEY_ENV", "TAVILY_API_KEY"),
+        os.environ.get("CORVUS_SEARCH_DEPTH", "basic"),
+    )
 
 
 _configure()
@@ -86,8 +92,8 @@ def shell_run(command: str, timeout: int = 30) -> str:
 
 
 @mcp.tool
-def web_search(query: str, max_results: int = 5) -> str:
-    """Search the web with Tavily and return ranked results with sources."""
+def web_search(query: str, max_results: int = 0) -> str:
+    """Search the web with Tavily (or DuckDuckGo fallback) and return ranked results."""
     return impl.web_search(query, max_results)
 
 

@@ -23,6 +23,8 @@ a hand-written ReAct loop.
   repeat detection, bounded iterations and per-run metrics.
 - **Live progress in the TUI** — an animated `Thinking...` bar appears while a
   question is being processed and gives way to streaming thoughts and tools.
+- **Interactive selectors** — `/setup` picks the provider, model, persona, skill
+  and web search backend; `/search` switches between Tavily and DuckDuckGo.
 - **MCP-first tools** — twelve workspace-jailed tools exposed through a FastMCP
   stdio server, with an in-process fallback when MCP cannot start.
 - **Safety layer** — every call is classified `safe`, `confirm` or `deny`.
@@ -114,16 +116,19 @@ corvus config               print the active configuration
 ```
 
 Common options: `--config PATH`, `--workspace DIR`, `--provider NAME`,
-`--model NAME`, `--persona NAME`, `--skill NAME`, `--no-mcp`.
+`--model NAME`, `--persona NAME`, `--skill NAME`, `--search-backend NAME`,
+`--no-mcp`.
 
 ## TUI commands
 
 | Command | Purpose |
 |---|---|
-| `/provider [name] [model]` | list or switch providers |
+| `/setup` | menu for provider, model, persona, skill and web search |
+| `/provider [name] [model]` | pick or switch providers |
 | `/providers` | health-check every configured provider |
 | `/models [provider]` | discover models |
-| `/model <name>` | set the active model |
+| `/model [name]` | pick a model or set it directly |
+| `/search [backend]` | pick the web search backend |
 | `/persona [name]` | list or switch persona |
 | `/skill [name\|off]` | list or activate a skill |
 | `/save [name]` / `/load <name>` | save or restore a session |
@@ -165,6 +170,9 @@ safety:
 memory:
   enabled: true
   backend: auto            # auto | chroma | jsonl
+search:
+  backend: auto            # auto | tavily | duckduckgo | bing | google
+  max_results: 5
 ```
 
 See [docs/usage.md](docs/usage.md) for provider recipes and every option.

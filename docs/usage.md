@@ -150,6 +150,12 @@ memory:
   auto_store: true
   min_query_chars: 12
 
+search:
+  backend: auto                # auto | tavily | duckduckgo | bing | google
+  max_results: 5
+  tavily_api_key_env: TAVILY_API_KEY
+  tavily_search_depth: basic   # basic | advanced
+
 ui:
   theme: textual-dark
   show_thoughts: true
@@ -175,6 +181,27 @@ ui:
 Use `.env.example` as a checklist; load it with your shell or a tool such as
 `direnv`. CorvusTUI itself does not read `.env` files.
 
+### Web search
+
+The proposal specifies **Tavily** for LLM-ready web search. Set the key and the
+`auto` backend will use Tavily:
+
+```bash
+export TAVILY_API_KEY=tvly-...
+```
+
+```yaml
+search:
+  backend: tavily        # auto | tavily | duckduckgo | bing | google
+  max_results: 5
+```
+
+- `auto` (default) uses Tavily when `TAVILY_API_KEY` is set, otherwise
+  DuckDuckGo, so the tool still works offline / without a key.
+- `duckduckgo`, `bing` and `google` need no key.
+- Override per run with `corvus --search-backend tavily`.
+- In the UI use `/search` (menu) or `/search tavily`.
+
 ## 4. Terminal UI
 
 ```bash
@@ -184,8 +211,9 @@ corvus --provider groq --persona coder --skill tests
 
 Type a request and press Enter. As soon as the question is submitted an animated
 `Thinking...` bar appears above the status line; it disappears when the first
-token, thought, tool call or observation arrives. While the agent works you will
-see:
+token, thought, tool call or observation arrives. Run `/setup` to open a menu for
+the provider, model, persona, skill and web search backend. While the agent works
+you will see:
 
 - `thought` lines — the model's reasoning
 - `tool` lines — the action and arguments
@@ -200,10 +228,12 @@ approve or `n`/`Esc` to deny. `Ctrl+C` quits, `Ctrl+L` clears, `F1` shows help.
 
 | Command | Example | Purpose |
 |---|---|---|
-| `/provider` | `/provider groq` | list or switch provider |
+| `/setup` | `/setup` | menu for provider, model, persona, skill and web search |
+| `/provider` | `/provider groq` | pick or switch provider |
 | `/providers` | `/providers` | concurrent health checks |
 | `/models` | `/models ollama` | discover models |
-| `/model` | `/model llama3.2:1b` | set the active model |
+| `/model` | `/model` | pick a model from the discovered list |
+| `/search` | `/search tavily` | pick the web search backend |
 | `/persona` | `/persona reviewer` | switch persona |
 | `/skill` | `/skill debug` | activate a skill (`off` to clear) |
 | `/save` | `/save refactor-auth` | save the session |

@@ -19,3 +19,7 @@ def isolated_env(tmp_path, monkeypatch):
     yield home
     # Ensure no test leaks a shell disable flag.
     os.environ.pop("CORVUS_SHELL_DISABLED", None)
+    # Reset the process-wide web search configuration.
+    from corvustui.tools import impl
+
+    impl.configure_search("auto", 5)

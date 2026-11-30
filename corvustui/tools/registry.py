@@ -21,9 +21,10 @@ class ToolRegistry:
 
     backend = "none"
 
-    def __init__(self, workspace: str, max_output: int = 8000) -> None:
+    def __init__(self, workspace: str, max_output: int = 8000, search: Any = None) -> None:
         self.workspace = str(Path(workspace).expanduser().resolve())
         self.max_output = max_output
+        self.search = search
         self.specs: list[ToolSpec] = []
         self.started = False
 
@@ -59,6 +60,13 @@ class BuiltinTools(ToolRegistry):
 
     async def start(self) -> BuiltinTools:
         impl.configure(self.workspace, self.max_output)
+        if self.search is not None:
+            impl.configure_search(
+                getattr(self.search, "backend", "auto"),
+                getattr(self.search, "max_results", 5),
+                getattr(self.search, "tavily_api_key_env", "TAVILY_API_KEY"),
+                getattr(self.search, "tavily_search_depth", "basic"),
+            )
         self.specs = list(impl.TOOL_SPECS)
         self.started = True
         return self
@@ -90,8 +98,8 @@ class MCPTools(ToolRegistry):
 
     backend = "mcp"
 
-    def __init__(self, workspace: str, max_output: int = 8000) -> None:
-        super().__init__(workspace, max_output)
+    def __init__(self, workspace: str, max_output: int = 8000, search: Any = None) -> None:
+        super().__init__(workspace, max_output, search)
         self._client: Any = None
 
     async def start(self) -> MCPTools:
@@ -103,6 +111,11 @@ class MCPTools(ToolRegistry):
             **os.environ,
             "CORVUS_WORKSPACE": self.workspace,
             "CORVUS_MAX_OUTPUT": str(self.max_output),
+            "CORVUS_SEARCH_BACKEND": getattr(self.search, "backend", "auto") or "auto",
+            "CORVUS_SEARCH_MAX_RESULTS": str(getattr(self.search, "max_results", 5) or 5),
+            "CORVUS_SEARCH_KEY_ENV": getattr(self.search, "tavily_api_key_env", "TAVILY_API_KEY")
+            or "TAVILY_API_KEY",
+            "CORVUS_SEARCH_DEPTH": getattr(self.search, "tavily_search_depth", "basic") or "basic",
             "FASTMCP_SHOW_SERVER_BANNER": "false",
             "FASTMCP_LOG_LEVEL": "ERROR",
         }
@@ -153,19 +166,20 @@ async def open_tools(
     *,
     prefer_mcp: bool = True,
     max_output: int = 8000,
+    search: Any = None,
 ) -> ToolRegistry:
     """Return a started tool registry, preferring MCP with a builtin fallback."""
     if prefer_mcp and os.environ.get("CORVUS_NO_MCP") != "1":
-        mcp = MCPTools(workspace, max_output)
+        mcp = MCPTools(workspace, max_output, search)
         try:
             return await mcp.start()
         except asyncio.CancelledError:
             raise
         except BaseException as exc:  # noqa: BLE001 - ExceptionGroup on startup
             await mcp.stop()
-            builtin = BuiltinTools(workspace, max_output)
+            builtin = BuiltinTools(workspace, max_output, search)
             await builtin.start()
             builtin.fallback_reason = f"{type(exc).__name__}: {exc}"  # type: ignore[attr-defined]
             return builtin
-    builtin = BuiltinTools(workspace, max_output)
+    builtin = BuiltinTools(workspace, max_output, search)
     return await builtin.start()

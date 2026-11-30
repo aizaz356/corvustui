@@ -21,6 +21,10 @@ from .spec import ToolSpec
 
 WORKSPACE: Path = Path.cwd().resolve()
 MAX_OUTPUT: int = 8000
+SEARCH_BACKEND: str = "auto"
+SEARCH_MAX_RESULTS: int = 5
+SEARCH_API_KEY_ENV: str = "TAVILY_API_KEY"
+SEARCH_DEPTH: str = "basic"
 SKIP_DIRS = {".git", ".hg", ".svn", "node_modules", ".venv", "venv", "__pycache__",
              ".mypy_cache", ".pytest_cache", ".ruff_cache", "dist", "build", ".idea"}
 
@@ -30,6 +34,35 @@ def configure(workspace: str | os.PathLike[str], max_output: int | None = None) 
     WORKSPACE = Path(workspace).expanduser().resolve()
     if max_output is not None:
         MAX_OUTPUT = max(40, int(max_output))
+
+
+def configure_search(
+    backend: str = "auto",
+    max_results: int = 5,
+    api_key_env: str = "TAVILY_API_KEY",
+    depth: str = "basic",
+) -> None:
+    """Select the web search backend used by :func:`web_search`."""
+    global SEARCH_BACKEND, SEARCH_MAX_RESULTS, SEARCH_API_KEY_ENV, SEARCH_DEPTH
+    SEARCH_BACKEND = (backend or "auto").lower()
+    SEARCH_MAX_RESULTS = max(1, min(int(max_results or 5), 10))
+    SEARCH_API_KEY_ENV = api_key_env or "TAVILY_API_KEY"
+    SEARCH_DEPTH = depth if depth in ("basic", "advanced") else "basic"
+
+
+def search_info() -> dict[str, Any]:
+    """Describe the active search backend (used by the UI and doctor)."""
+    configured = SEARCH_BACKEND
+    effective = configured if configured != "auto" else (
+        "tavily" if os.environ.get(SEARCH_API_KEY_ENV) else "duckduckgo"
+    )
+    return {
+        "configured": configured,
+        "backend": effective,
+        "max_results": SEARCH_MAX_RESULTS,
+        "tavily_key": bool(os.environ.get(SEARCH_API_KEY_ENV)),
+        "api_key_env": SEARCH_API_KEY_ENV,
+    }
 
 
 def _truncate(text: str, limit: int | None = None) -> str:
@@ -207,22 +240,62 @@ def shell_run(command: str, timeout: int = 30) -> str:
 # ----------------------------------------------------------------------
 # Web
 # ----------------------------------------------------------------------
-def web_search(query: str, max_results: int = 5) -> str:
-    """Search the web with DuckDuckGo and return titles, URLs and snippets."""
-    max_results = max(1, min(int(max_results or 5), 5))
+def _tavily_search(query: str, max_results: int) -> str:
+    key = os.environ.get(SEARCH_API_KEY_ENV, "")
+    if not key:
+        raise ToolError(
+            f"Tavily search needs ${SEARCH_API_KEY_ENV} "
+            "(set it or switch the search backend to duckduckgo)"
+        )
+    try:
+        resp = httpx.post(
+            "https://api.tavily.com/search",
+            json={
+                "api_key": key,
+                "query": query,
+                "max_results": max_results,
+                "search_depth": SEARCH_DEPTH,
+                "include_answer": False,
+            },
+            timeout=30,
+        )
+        resp.raise_for_status()
+        data = resp.json()
+    except httpx.HTTPStatusError as exc:
+        raise ToolError(
+            f"tavily search failed: HTTP {exc.response.status_code}"
+        ) from exc
+    except (httpx.HTTPError, ValueError) as exc:
+        raise ToolError(f"tavily search failed: {exc}") from exc
+
+    results = data.get("results") or []
+    if not results:
+        raise ToolError("tavily search returned no results")
+    blocks = []
+    for item in results[:max_results]:
+        blocks.append(
+            f"{item.get('title', '(untitled)')}\n{item.get('url', '')}\n"
+            f"{str(item.get('content', ''))[:500]}"
+        )
+    return _truncate("\n\n".join(blocks))
+
+
+def _ddg_search(query: str, max_results: int, backend: str) -> str:
     try:
         from ddgs import DDGS
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - optional dependency
         raise ToolError(f"web search failed: {exc}") from exc
 
+    order = [backend] if backend in ("duckduckgo", "bing", "google") else []
+    order += [b for b in ("duckduckgo", "bing", "google", "auto") if b not in order]
     results = []
     last_error = None
-    for backend in ("bing", "duckduckgo", "google", "auto"):
+    for name in order:
         try:
-            results = DDGS().text(query, max_results=max_results, backend=backend)
+            results = DDGS().text(query, max_results=max_results, backend=name)
             if results:
                 break
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - try the next backend
             last_error = exc
     if not results:
         raise ToolError(f"web search failed: {last_error or 'no results'}")
@@ -234,6 +307,29 @@ def web_search(query: str, max_results: int = 5) -> str:
             f"{str(item.get('body', ''))[:500]}"
         )
     return _truncate("\n\n".join(blocks))
+
+
+def web_search(query: str, max_results: int = 0) -> str:
+    """Search the web with Tavily (default) or DuckDuckGo."""
+    query = (query or "").strip()
+    if not query:
+        raise ToolError("query must not be empty")
+    limit = max(1, min(int(max_results or SEARCH_MAX_RESULTS), SEARCH_MAX_RESULTS))
+    configured = SEARCH_BACKEND
+    backend = configured if configured != "auto" else (
+        "tavily" if os.environ.get(SEARCH_API_KEY_ENV) else "duckduckgo"
+    )
+
+    if backend == "tavily":
+        try:
+            return _tavily_search(query, limit)
+        except ToolError:
+            # In auto mode a missing key or network error should not disable
+            # web search entirely; fall back to DuckDuckGo.
+            if configured != "auto":
+                raise
+            return _ddg_search(query, limit, "duckduckgo")
+    return _ddg_search(query, limit, backend)
 
 
 def fetch_url(url: str, max_chars: int = 6000) -> str:
@@ -317,7 +413,7 @@ TOOL_SPECS: list[ToolSpec] = [
             _schema({"command": {"type": "string"},
                     "timeout": {"type": "integer", "description": "seconds, default 30"}},
                     ["command"])),
-    ToolSpec("web_search", "Search the web (DuckDuckGo) and return ranked results with sources.",
+    ToolSpec("web_search", "Search the web (Tavily, or DuckDuckGo fallback) and return ranked results with sources.",
             _schema({"query": {"type": "string"},
                     "max_results": {"type": "integer", "description": "default: 5"}},
                     ["query"])),

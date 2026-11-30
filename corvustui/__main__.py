@@ -11,7 +11,6 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
-import os
 import sys
 import time
 from pathlib import Path
@@ -40,6 +39,12 @@ def _add_common(parser: argparse.ArgumentParser, *, suppress: bool = False) -> N
     parser.add_argument("--model", default=default, help="override the model")
     parser.add_argument("--persona", default=default, help="persona to activate")
     parser.add_argument("--skill", default=default, help="skill to activate")
+    parser.add_argument(
+        "--search-backend",
+        choices=["auto", "tavily", "duckduckgo", "bing", "google"],
+        default=default,
+        help="web search backend (auto uses Tavily when a key is set)",
+    )
     parser.add_argument("--no-mcp", action="store_true", default=argparse.SUPPRESS if suppress else False,
                         help="use the in-process tool fallback")
 
@@ -92,6 +97,8 @@ def _apply_common(cfg: Config, args: argparse.Namespace) -> None:
         provider = cfg.providers.get(cfg.default_provider)
         if provider is not None:
             provider.default_model = args.model
+    if getattr(args, "search_backend", None):
+        cfg.search.backend = args.search_backend
 
 
 async def _runtime(cfg: Config, args: argparse.Namespace, workspace: str | None = None):
@@ -106,6 +113,7 @@ async def _runtime(cfg: Config, args: argparse.Namespace, workspace: str | None 
         cfg.workspace,
         prefer_mcp=not getattr(args, "no_mcp", False),
         max_output=cfg.agent.max_observation_chars,
+        search=cfg.search,
     )
     memory = MemoryStore(home_dir() / "memory", cfg.memory)
     guard = SafetyGuard(
@@ -287,8 +295,12 @@ def run_doctor(cfg: Config, args: argparse.Namespace) -> int:
         notes: list[str] = []
         if not Path(cfg.workspace).is_dir():
             notes.append(f"workspace does not exist: {cfg.workspace}")
-        if not os.environ.get("TAVILY_API_KEY"):
-            notes.append("TAVILY_API_KEY is not set (web_search disabled)")
+        if cfg.search.backend == "tavily" and not cfg.search.tavily_key:
+            notes.append(
+                f"search backend is Tavily but ${cfg.search.tavily_api_key_env} is not set"
+            )
+        elif cfg.search.effective_backend() == "duckduckgo" and not cfg.search.tavily_key:
+            notes.append("web search: DuckDuckGo fallback (TAVILY_API_KEY is not set)")
         for name, provider in cfg.providers.items():
             if provider.api_key_env and not provider.api_key and not provider.base_url_is_local:
                 notes.append(f"{name}: missing ${provider.api_key_env}")
@@ -305,12 +317,14 @@ def run_doctor(cfg: Config, args: argparse.Namespace) -> int:
             "providers": [asdict(info) for info in infos],
             "notes": notes,
             "workspace": cfg.workspace,
+            "search": cfg.search.describe(),
             "config": getattr(cfg, "_source", "built-in defaults"),
         }, indent=2, default=str))
     else:
         print(f"CorvusTUI {__version__}")
         print(f"config:    {getattr(cfg, '_source', 'built-in defaults')}")
         print(f"workspace: {cfg.workspace}")
+        print(f"search:    {cfg.search.describe()}")
         print(f"tools:     {'in-process fallback (--no-mcp)' if args.no_mcp else 'MCP (FastMCP)'}")
         print("\nProviders")
         for info in infos:

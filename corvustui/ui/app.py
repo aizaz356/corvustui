@@ -12,7 +12,7 @@ from rich.text import Text
 from textual.app import App, ComposeResult
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.screen import ModalScreen
-from textual.widgets import Button, Footer, Header, Input, LoadingIndicator, Static
+from textual.widgets import Button, Footer, Header, Input, LoadingIndicator, OptionList, Static
 
 from .. import session
 from ..agent.react import Agent
@@ -22,13 +22,15 @@ from ..memory import MemoryStore
 from ..personas import PersonaEngine
 from ..providers.router import Router
 from ..safety import SafetyGuard
-from ..tools import open_tools
+from ..tools import open_tools, search_info
 
 HELP = """[bold]Commands[/bold]
+  /setup                    pick provider, model, persona, skill and web search
   /provider [name] [model]  switch provider (ollama, vllm, openai, groq, anthropic, gemini, openrouter)
   /providers                health-check every configured provider
   /models [provider]        list discovered models
-  /model <name>             set the model for the active provider
+  /model [name]             choose or set the model for the active provider
+  /search [backend]         choose web search: auto, tavily, duckduckgo, bing, google
   /persona [name]           list or switch persona
   /skill [name|off]         list or activate a skill
   /save [name]              save the session
@@ -89,6 +91,50 @@ class ApprovalScreen(ModalScreen[bool]):
         self.dismiss(False)
 
 
+class SelectScreen(ModalScreen[str | None]):
+    """Keyboard-driven menu used by /setup, /provider, /model and /search."""
+
+    BINDINGS = [("escape", "cancel", "Cancel")]
+
+    def __init__(
+        self,
+        title: str,
+        options: list[tuple[str, str]],
+        current: str | None = None,
+        hint: str = "Enter to choose - Esc to cancel",
+    ) -> None:
+        super().__init__()
+        self.title_text = title
+        self.options = options
+        self.current = current
+        self.hint = hint
+
+    def compose(self) -> ComposeResult:
+        with Vertical(id="picker"):
+            yield Static(Text(self.title_text, style="bold"), id="picker_title")
+            option_list = OptionList(id="picker_options")
+            for value, label in self.options:
+                marker = "  (active)" if value == self.current else ""
+                option_list.add_option(f"{label}{marker}")
+            yield option_list
+            yield Static(Text(self.hint, style="dim"), id="picker_hint")
+
+    def on_mount(self) -> None:
+        options = self.query_one("#picker_options", OptionList)
+        options.focus()
+        for index, (value, _) in enumerate(self.options):
+            if value == self.current:
+                options.highlighted = index
+                break
+
+    def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
+        index = event.option_index
+        self.dismiss(self.options[index][0] if 0 <= index < len(self.options) else None)
+
+    def action_cancel(self) -> None:
+        self.dismiss(None)
+
+
 class CorvusApp(App):
     TITLE = "CorvusTUI"
     SUB_TITLE = "Agentic terminal assistant"
@@ -115,6 +161,12 @@ class CorvusApp(App):
     #preview { height: 1fr; border: solid $primary; padding: 0 1; }
     #buttons { height: 3; align-horizontal: right; }
     #buttons Button { margin-left: 2; }
+    SelectScreen { align: center middle; background: $background 60%; }
+    #picker { width: 78%; height: auto; max-height: 80%; border: thick $primary;
+              background: $surface; padding: 1 2; }
+    #picker_title { margin-bottom: 1; }
+    #picker_options { height: auto; max-height: 18; border: none; }
+    #picker_hint { margin-top: 1; }
     .user { color: $text; text-style: bold; }
     .dim { color: $text-muted; }
     """
@@ -172,6 +224,7 @@ class CorvusApp(App):
             self.tools = await open_tools(
                 self.cfg.workspace, prefer_mcp=not self.no_mcp,
                 max_output=self.cfg.agent.max_observation_chars,
+                search=self.cfg.search,
             )
         except Exception as exc:  # noqa: BLE001 - never fail to open the UI
             await self._add(Text(f"Tool startup failed: {exc}", style="red"))
@@ -206,6 +259,7 @@ class CorvusApp(App):
             Text.assemble(
                 ("CorvusTUI ready\n", "bold green"),
                 (f"provider  {self.router.name}:{self.router.model}\n", "dim"),
+                (f"search    {self.cfg.search.describe()}\n", "dim"),
                 (f"tools     {backend}\n", "dim"),
                 (f"memory    {self.memory.stats()}\n", "dim"),
                 (f"workspace {self.cfg.workspace}\n", "dim"),
@@ -272,6 +326,8 @@ class CorvusApp(App):
         info = Text()
         info.append("Provider\n", style="bold")
         info.append(f"{self.router.name}:{self.router.model}\n", style="cyan")
+        info.append("Web search\n", style="bold")
+        info.append(f"{self.cfg.search.describe()}\n")
         info.append("Persona / skill\n", style="bold")
         info.append(f"{agent.persona if agent else '-'} / {(agent.skill if agent else None) or '-'}\n")
         info.append("Workspace\n", style="bold")
@@ -298,6 +354,160 @@ class CorvusApp(App):
         if self.tools is not None and getattr(self.tools, "fallback_reason", ""):
             stats.append("MCP fallback active\n", style="yellow")
         self.query_one("#side_stats", Static).update(stats)
+
+    # ------------------------------------------------------------------
+    # Selectors: provider, model, persona, skill and web search
+    # ------------------------------------------------------------------
+    def _open_setup(self) -> None:
+        self.push_screen(
+            SelectScreen(
+                "Configure CorvusTUI",
+                [
+                    ("provider", "Provider & model"),
+                    ("search", "Web search backend"),
+                    ("persona", "Persona"),
+                    ("skill", "Skill"),
+                ],
+                hint="Enter to open - Esc to cancel",
+            ),
+            self._setup_selected,
+        )
+
+    def _setup_selected(self, value: str | None) -> None:
+        if value == "provider":
+            self._pick_provider()
+        elif value == "search":
+            self._pick_search()
+        elif value == "persona":
+            self._pick_persona()
+        elif value == "skill":
+            self._pick_skill()
+
+    # -- provider / model ----------------------------------------------
+    def _pick_provider(self) -> None:
+        options = [
+            (name, f"{name}  ({self.cfg.providers[name].kind})  {self.cfg.providers[name].default_model}")
+            for name in self.router.provider_names()
+        ]
+        self.push_screen(
+            SelectScreen("Provider", options, self.router.name),
+            self._provider_selected,
+        )
+
+    def _provider_selected(self, name: str | None) -> None:
+        if not name:
+            return
+        try:
+            provider, model = self.router.use(name)
+        except CorvusError as exc:
+            self.notify(str(exc), severity="error")
+            return
+        self.notify(f"Provider: {provider}:{model}", timeout=3)
+        self._refresh_status()
+        self._refresh_sidebar()
+        self.run_worker(self._pick_model(name), name="models", exclusive=False)
+
+    async def _pick_model(self, provider: str) -> None:
+        try:
+            async with asyncio.timeout(20):
+                models = await self.router.list_models(provider)
+        except Exception as exc:  # noqa: BLE001 - discovery is best effort
+            self.notify(f"Could not list models for {provider}: {exc}", severity="warning")
+            return
+        unique = list(dict.fromkeys(models))
+        if not unique:
+            self.notify(f"No models reported by {provider}; use /model <name>", severity="warning")
+            return
+        options = [(model, model) for model in unique[:60]]
+        choice = await self.push_screen_wait(
+            SelectScreen(f"Model for {provider}", options, self.router.model)
+        )
+        if not choice:
+            return
+        _, model = self.router.set_model(choice)
+        self.notify(f"Model: {model}", timeout=3)
+        self._refresh_status()
+        self._refresh_sidebar()
+
+    # -- web search -----------------------------------------------------
+    def _pick_search(self) -> None:
+        info = search_info()
+        options = [
+            ("auto", f"auto  (currently {info['backend']})"),
+            ("tavily", "tavily  (needs $TAVILY_API_KEY)"),
+            ("duckduckgo", "duckduckgo  (no key)"),
+            ("bing", "bing  (no key)"),
+            ("google", "google  (no key)"),
+        ]
+        self.push_screen(
+            SelectScreen("Web search backend", options, self.cfg.search.backend),
+            self._search_selected,
+        )
+
+    def _search_selected(self, backend: str | None) -> None:
+        if not backend:
+            return
+        self.cfg.search.backend = backend  # type: ignore[assignment]
+        self.run_worker(self._apply_search(), name="search", exclusive=True)
+
+    async def _apply_search(self) -> None:
+        old = self.tools
+        try:
+            self.tools = await open_tools(
+                self.cfg.workspace,
+                prefer_mcp=not self.no_mcp,
+                max_output=self.cfg.agent.max_observation_chars,
+                search=self.cfg.search,
+            )
+        except Exception as exc:  # noqa: BLE001 - keep the old registry
+            self.notify(f"Could not switch search backend: {exc}", severity="error")
+            return
+        if self.agent is not None:
+            self.agent.tools = self.tools
+        if old is not None:
+            try:
+                await old.stop()
+            except Exception:  # noqa: BLE001 - best effort cleanup
+                pass
+        self.notify(f"Web search: {search_info()['backend']}", timeout=3)
+        self._refresh_status()
+        self._refresh_sidebar()
+
+    # -- persona / skill -------------------------------------------------
+    def _pick_persona(self) -> None:
+        current = self.agent.persona if self.agent else None
+        options = [(name, name) for name in self.engine.persona_names]
+        self.push_screen(SelectScreen("Persona", options, current), self._persona_selected)
+
+    def _persona_selected(self, name: str | None) -> None:
+        if not name or self.agent is None:
+            return
+        try:
+            self.agent.set_persona(name)
+        except KeyError as exc:
+            self.notify(str(exc), severity="error")
+            return
+        self.notify(f"Persona: {name}", timeout=3)
+        self._refresh_status()
+        self._refresh_sidebar()
+
+    def _pick_skill(self) -> None:
+        current = (self.agent.skill if self.agent else None) or "off"
+        options = [("off", "off (no skill)")]
+        options += [(name, name) for name in self.engine.skill_names]
+        self.push_screen(SelectScreen("Skill", options, current), self._skill_selected)
+
+    def _skill_selected(self, name: str | None) -> None:
+        if not name or self.agent is None:
+            return
+        try:
+            selected = self.agent.set_skill(None if name == "off" else name)
+        except KeyError as exc:
+            self.notify(str(exc), severity="error")
+            return
+        self.notify("Skill off" if selected is None else f"Skill: {selected}", timeout=3)
+        self._refresh_status()
+        self._refresh_sidebar()
 
     # ------------------------------------------------------------------
     # Input
@@ -414,17 +624,24 @@ class CorvusApp(App):
         try:
             if command == "help":
                 message = Text.from_markup(HELP)
+            elif command == "setup":
+                self._open_setup()
+                return
+            elif command == "search":
+                if not rest:
+                    self._pick_search()
+                    return
+                if rest not in ("auto", "tavily", "duckduckgo", "bing", "google"):
+                    raise ValueError("usage: /search auto|tavily|duckduckgo|bing|google")
+                self._search_selected(rest)
+                return
             elif command == "provider":
                 if not rest:
-                    lines = [
-                        ("* " if name == self.router.name else "  ") + name
-                        for name in self.router.provider_names()
-                    ]
-                    message = "Providers:\n" + "\n".join(lines) + f"\nActive: {self.router.name}:{self.router.model}"
-                else:
-                    parts = rest.split()
-                    name, model = self.router.use(parts[0], parts[1] if len(parts) > 1 else None)
-                    message = f"Using {name}:{model}"
+                    self._pick_provider()
+                    return
+                parts = rest.split()
+                name, model = self.router.use(parts[0], parts[1] if len(parts) > 1 else None)
+                message = f"Using {name}:{model}"
             elif command == "providers":
                 message = await self._health_table()
             elif command == "models":
@@ -432,10 +649,10 @@ class CorvusApp(App):
                 message = f"Models for {rest or self.router.name}:\n" + "\n".join(f"- {m}" for m in models)
             elif command == "model":
                 if not rest:
-                    message = f"Active model: {self.router.model}"
-                else:
-                    _, model = self.router.set_model(rest)
-                    message = f"Model set to {model}"
+                    self.run_worker(self._pick_model(self.router.name), name="models", exclusive=False)
+                    return
+                _, model = self.router.set_model(rest)
+                message = f"Model set to {model}"
             elif command == "persona":
                 if not rest:
                     message = "Personas: " + ", ".join(
@@ -529,6 +746,7 @@ class CorvusApp(App):
                 message = (
                     f"config: {source}\nworkspace: {self.cfg.workspace}\n"
                     f"provider: {self.router.name}:{self.router.model}\n"
+                    f"web search: {self.cfg.search.describe()}\n"
                     f"iterations: {self.cfg.agent.max_iterations} | "
                     f"context budget: {self.cfg.agent.context_budget_tokens} tokens\n"
                     f"safety: {self.cfg.safety.mode} | memory: {self.cfg.memory.backend} | "

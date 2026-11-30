@@ -38,6 +38,14 @@ def test_apply_common_sets_provider_and_model(tmp_path):
     assert cfg.workspace == str(tmp_path.resolve())
 
 
+def test_search_backend_option_and_apply():
+    args = cli.build_parser().parse_args(["--search-backend", "tavily", "ask", "hi"])
+    assert args.search_backend == "tavily"
+    cfg = Config()
+    cli._apply_common(cfg, argparse.Namespace(search_backend="duckduckgo"))
+    assert cfg.search.backend == "duckduckgo"
+
+
 def test_run_config_init(tmp_path, capsys):
     cfg = Config()
     args = argparse.Namespace(init=True, path=str(tmp_path / "config.yaml"))

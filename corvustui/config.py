@@ -153,6 +153,35 @@ class MemoryCfg(BaseModel):
     min_query_chars: int = 12
 
 
+class SearchCfg(BaseModel):
+    """Web search tool configuration (Tavily per the project proposal).
+
+    ``auto`` prefers Tavily when ``TAVILY_API_KEY`` is set and otherwise falls
+    back to DuckDuckGo so the tool still works without a key.
+    """
+
+    backend: Literal["auto", "tavily", "duckduckgo", "bing", "google"] = "auto"
+    max_results: int = Field(default=5, ge=1, le=10)
+    tavily_api_key_env: str = "TAVILY_API_KEY"
+    tavily_search_depth: Literal["basic", "advanced"] = "basic"
+
+    @property
+    def tavily_key(self) -> str:
+        return os.environ.get(self.tavily_api_key_env, "") if self.tavily_api_key_env else ""
+
+    def effective_backend(self) -> str:
+        """Resolve ``auto`` to the backend that will actually be used."""
+        if self.backend != "auto":
+            return self.backend
+        return "tavily" if self.tavily_key else "duckduckgo"
+
+    def describe(self) -> str:
+        backend = self.effective_backend()
+        if backend == "tavily" and not self.tavily_key:
+            return "tavily (missing key)"
+        return backend
+
+
 class UICfg(BaseModel):
     theme: str = "textual-dark"
     show_thoughts: bool = True
@@ -170,6 +199,7 @@ class Config(BaseModel):
     agent: AgentCfg = Field(default_factory=AgentCfg)
     safety: SafetyCfg = Field(default_factory=SafetyCfg)
     memory: MemoryCfg = Field(default_factory=MemoryCfg)
+    search: SearchCfg = Field(default_factory=SearchCfg)
     ui: UICfg = Field(default_factory=UICfg)
 
     @model_validator(mode="before")
