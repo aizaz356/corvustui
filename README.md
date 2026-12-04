@@ -137,6 +137,69 @@ Common options: `--config PATH`, `--workspace DIR`, `--provider NAME`,
 | `/stats` / `/trace` / `/audit [n]` | metrics, reasoning trace, safety log |
 | `/tools` / `/config` / `/help` / `/clear` / `/quit` | introspection and control |
 
+## Architecture
+
+CorvusTUI is split into layers with one rule: the agent loop knows nothing about
+HTTP APIs, and providers know nothing about tools. Each layer can be replaced or
+tested on its own.
+
+```text
+┌──────────────────────────────────────────────────────────────────┐
+│ UI (Textual)              CLI (ask / bench / doctor / config)    │
+└───────────────────────────────┬──────────────────────────────────┘
+                                │ emit / approve callbacks
+┌───────────────────────────────▼──────────────────────────────────┐
+│ Agent (ReAct loop)                                                │
+│  prompt builder → stream → parse → safety → execute → observe     │
+│  context manager · run traces · metrics · memory retrieval        │
+└───────┬───────────────────┬───────────────────┬──────────────────┘
+        │                   │                   │
+┌───────▼────────┐  ┌───────▼────────┐  ┌───────▼──────────────────┐
+│ Router         │  │ Tool registry  │  │ SafetyGuard              │
+│  provider      │  │  MCP client    │  │  classify · preview      │
+│  fallback      │  │  builtin       │  │  approve · audit log     │
+└───────┬────────┘  └───────┬────────┘  └──────────────────────────┘
+        │                   │
+┌───────▼────────┐  ┌───────▼──────────────────────────────────────┐
+│ Providers      │  │ FastMCP server → workspace tool functions    │
+│ OpenAI-compat  │  │ files · shell · Tavily · fetch · info        │
+│ Ollama         │  └──────────────────────────────────────────────┘
+│ Anthropic      │
+│ Gemini         │
+└────────────────┘
+```
+
+The UI and CLI build the same runtime (router, tools, memory, guard, agent) and
+differ only in their `emit` and `approve` callbacks. Memory (ChromaDB with a
+JSONL fallback) and named sessions feed the agent's context, while the safety
+guard sits in front of every tool call. See
+[docs/architecture.md](docs/architecture.md) for the module map and design notes.
+
+## Built-in tools
+
+Twelve tools are exposed through a FastMCP stdio server, with an in-process
+`BuiltinTools` fallback when MCP cannot start. Both backends share the same
+schemas and validation. All path tools are jailed to the workspace.
+
+| Tool | Purpose |
+|---|---|
+| `read_file` | Read a UTF-8 text file inside the workspace, with an optional character limit. |
+| `write_file` | Create or overwrite a text file inside the workspace. |
+| `append_file` | Append text to a file inside the workspace. |
+| `list_dir` | List files and folders in a directory, optionally recursive. |
+| `make_dir` | Create a directory, including missing parents. |
+| `delete_file` | Delete a single file inside the workspace. |
+| `move_file` | Move or rename a file inside the workspace. |
+| `search_files` | Regex content search with a glob filter and result cap. |
+| `shell_run` | Run a shell command in the workspace; risky commands need approval. |
+| `web_search` | Search the web via Tavily, DuckDuckGo, Bing or Google and return ranked results. |
+| `fetch_url` | Fetch a public HTTP(S) page and return readable text. |
+| `workspace_info` | Show workspace root, file count, size and git status. |
+
+Every call is classified by the safety layer (`safe`, `confirm`, `deny`) before
+it runs, and decisions are written to a redacting JSONL audit log. To add your
+own tool, see [docs/tool-authoring.md](docs/tool-authoring.md).
+
 ## Configuration
 
 Configuration lives in `config.yaml` (project) or `~/.corvustui/config.yaml`
@@ -177,19 +240,47 @@ search:
 
 See [docs/usage.md](docs/usage.md) for provider recipes and every option.
 
-## Project layout
+## Project structure
 
-| Module | Code |
-|---|---|
-| Provider layer | `corvustui/providers/` |
-| ReAct loop, parser, context, traces | `corvustui/agent/` |
-| Tools, schemas, MCP server/client | `corvustui/tools/`, `corvustui/mcp_server.py` |
-| Safety policy and audit log | `corvustui/safety.py` |
-| Memory and sessions | `corvustui/memory.py`, `corvustui/session.py` |
-| Personas and skills | `corvustui/personas.py`, `corvustui/data/` |
-| Benchmark harness | `corvustui/bench.py`, `corvustui/data/bench/tasks.yaml` |
-| Textual UI | `corvustui/ui/app.py` |
-| CLI | `corvustui/__main__.py` |
+```text
+corvustui/
+├── corvustui/
+│   ├── __main__.py             # CLI: tui, ask, bench, doctor, config
+│   ├── config.py               # Pydantic config, provider presets, YAML load/save
+│   ├── agent/
+│   │   ├── react.py            # ReAct loop, approvals, guards, metrics
+│   │   ├── parser.py           # Thought/Action/Final Answer parsing + JSON repair
+│   │   ├── context.py          # token budget, summarisation, sliding window
+│   │   └── trace.py            # JSON run traces
+│   ├── providers/
+│   │   ├── base.py             # Provider protocol, SSE parsing, error mapping
+│   │   ├── ollama.py           # Ollama chat + model discovery
+│   │   ├── openai_compat.py    # OpenAI, Groq, OpenRouter, vLLM
+│   │   ├── anthropic_provider.py
+│   │   ├── gemini_provider.py
+│   │   └── router.py           # active provider, fallback chain, health checks
+│   ├── tools/
+│   │   ├── spec.py             # ToolSpec and schema validation
+│   │   ├── impl.py             # twelve workspace-jailed tool implementations
+│   │   └── registry.py         # MCP-first registry with builtin fallback
+│   ├── ui/app.py               # Textual app, streaming Markdown, selectors, approvals
+│   ├── mcp_server.py           # FastMCP stdio server exposing every tool
+│   ├── mcp_client.py           # FastMCP client wrapper
+│   ├── safety.py               # policy engine, previews, redacting audit log
+│   ├── memory.py               # ChromaDB store with JSONL fallback
+│   ├── session.py              # named JSON session store
+│   ├── personas.py             # YAML persona/skill loading
+│   ├── bench.py                # 20-task benchmark harness and metrics
+│   └── data/
+│       ├── personas/           # 6 built-in personas
+│       ├── skills/             # 8 built-in skills
+│       └── bench/tasks.yaml    # 20 benchmark tasks
+├── tests/                      # pytest suite (config, agent, tools, UI, ...)
+├── docs/                       # architecture, usage, safety, evaluation, demo
+├── config.yaml                 # active project configuration
+├── pyproject.toml              # packaging, dependencies, entry points
+└── README.md
+```
 
 ## Tests and lint
 
@@ -212,7 +303,7 @@ Textual smoke test.
 - [Demo script](docs/demo.md)
 - [FYP report outline](docs/report-outline.md)
 
-## Evaluation targets 
+## Evaluation targets
 
 | Target | Goal |
 |---|---|
